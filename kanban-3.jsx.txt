@@ -1,0 +1,453 @@
+import { useState, useEffect, useRef } from "react";
+
+const STORAGE_KEY = "home-kanban-cards";
+const STORAGE_ID_KEY = "home-kanban-next-id";
+
+function loadCards(fallback) {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch { return fallback; }
+}
+
+function loadNextId(fallback) {
+  try {
+    const saved = localStorage.getItem(STORAGE_ID_KEY);
+    return saved ? parseInt(saved, 10) : fallback;
+  } catch { return fallback; }
+}
+
+const LANES = [
+  { id: "backlog", label: "Backlog", emoji: "📋", color: "#b5c8b8" },
+  { id: "todo", label: "To Do", emoji: "📌", color: "#e2c07a" },
+  { id: "inprogress", label: "In Progress", emoji: "🧹", color: "#7ab8e2" },
+  { id: "done", label: "Done", emoji: "✅", color: "#a3d9a5" },
+];
+
+const INITIAL_CARDS = [
+  { id: 1, lane: "backlog", text: "Clean out the garage", tag: "monthly" },
+  { id: 2, lane: "backlog", text: "Wash windows inside & out", tag: "seasonal" },
+  { id: 3, lane: "backlog", text: "Descale the kettle", tag: "monthly" },
+  { id: 4, lane: "todo", text: "Vacuum all rooms", tag: "weekly" },
+  { id: 5, lane: "todo", text: "Take out recycling", tag: "weekly" },
+  { id: 6, lane: "todo", text: "Wipe down stovetop", tag: "weekly" },
+  { id: 7, lane: "inprogress", text: "Sort kids' clothes for donate pile", tag: "monthly" },
+  { id: 8, lane: "inprogress", text: "Clean fridge shelves", tag: "monthly" },
+  { id: 9, lane: "done", text: "Replace smoke alarm batteries", tag: "seasonal" },
+  { id: 10, lane: "done", text: "Mop kitchen floor", tag: "weekly" },
+];
+
+const TAG_COLORS = {
+  weekly: { bg: "#fef3c7", text: "#92400e" },
+  monthly: { bg: "#ede9fe", text: "#5b21b6" },
+  seasonal: { bg: "#dbeafe", text: "#1e40af" },
+};
+
+export default function KanbanBoard() {
+  const [cards, setCards] = useState(() => loadCards(INITIAL_CARDS));
+  const nextId = useRef(loadNextId(11));
+
+  // Persist cards to localStorage whenever they change
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+    } catch {}
+  }, [cards]);
+  const [dragging, setDragging] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const [addingTo, setAddingTo] = useState(null);
+  const [newText, setNewText] = useState("");
+  const [newTag, setNewTag] = useState("weekly");
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
+  const dragCard = useRef(null);
+  const inputRef = useRef(null);
+
+  const handleDragStart = (e, card) => {
+    dragCard.current = card;
+    setDragging(card.id);
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const handleDragEnd = () => {
+    setDragging(null);
+    setDragOver(null);
+    dragCard.current = null;
+  };
+
+  const handleDrop = (e, laneId) => {
+    e.preventDefault();
+    if (!dragCard.current) return;
+    setCards(prev =>
+      prev.map(c => c.id === dragCard.current.id ? { ...c, lane: laneId } : c)
+    );
+    setDragging(null);
+    setDragOver(null);
+  };
+
+  const handleDragOver = (e, laneId) => {
+    e.preventDefault();
+    setDragOver(laneId);
+  };
+
+  const addCard = (laneId) => {
+    if (!newText.trim()) return;
+    const id = nextId.current++;
+    try { localStorage.setItem(STORAGE_ID_KEY, String(nextId.current)); } catch {}
+    setCards(prev => [...prev, { id, lane: laneId, text: newText.trim(), tag: newTag }]);
+    setNewText("");
+    setNewTag("weekly");
+    setAddingTo(null);
+  };
+
+  const deleteCard = (id) => {
+    setCards(prev => prev.filter(c => c.id !== id));
+  };
+
+  const startEdit = (card) => {
+    setEditingId(card.id);
+    setEditText(card.text);
+  };
+
+  const saveEdit = (id) => {
+    setCards(prev => prev.map(c => c.id === id ? { ...c, text: editText } : c));
+    setEditingId(null);
+  };
+
+  const laneCount = (laneId) => cards.filter(c => c.lane === laneId).length;
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "#f5f0e8",
+      fontFamily: "'Georgia', 'Times New Roman', serif",
+      padding: "0",
+    }}>
+      {/* Header */}
+      <div style={{
+        background: "#2c2c2c",
+        color: "#f5f0e8",
+        padding: "22px 36px 18px",
+        display: "flex",
+        alignItems: "baseline",
+        gap: "16px",
+        borderBottom: "4px solid #e2c07a",
+        boxShadow: "0 2px 12px rgba(0,0,0,0.18)",
+      }}>
+        <span style={{ fontSize: "28px", letterSpacing: "-0.5px", fontWeight: "bold" }}>🏡</span>
+        <h1 style={{
+          margin: 0,
+          fontSize: "26px",
+          fontWeight: "bold",
+          letterSpacing: "0.02em",
+          color: "#f5f0e8",
+        }}>Home Board</h1>
+        <span style={{
+          fontSize: "13px",
+          color: "#b5c8b8",
+          fontStyle: "italic",
+          marginLeft: "4px",
+          letterSpacing: "0.04em",
+        }}>chores & upkeep tracker</span>
+      </div>
+
+      {/* Board */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(4, 1fr)",
+        gap: "20px",
+        padding: "28px 28px 36px",
+        minHeight: "calc(100vh - 90px)",
+        alignItems: "start",
+      }}>
+        {LANES.map(lane => {
+          const laneCards = cards.filter(c => c.lane === lane.id);
+          const isOver = dragOver === lane.id;
+          return (
+            <div
+              key={lane.id}
+              onDrop={e => handleDrop(e, lane.id)}
+              onDragOver={e => handleDragOver(e, lane.id)}
+              onDragLeave={() => setDragOver(null)}
+              style={{
+                background: isOver ? "#e8f5e9" : "#fffdf7",
+                border: `2px solid ${isOver ? lane.color : "#d9cfc0"}`,
+                borderTop: `5px solid ${lane.color}`,
+                borderRadius: "10px",
+                minHeight: "420px",
+                transition: "border-color 0.18s, background 0.18s",
+                boxShadow: isOver
+                  ? `0 4px 24px ${lane.color}55`
+                  : "0 2px 8px rgba(0,0,0,0.07)",
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              {/* Lane header */}
+              <div style={{
+                padding: "14px 16px 10px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                borderBottom: "1px solid #ede8dc",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontSize: "18px" }}>{lane.emoji}</span>
+                  <span style={{
+                    fontWeight: "bold",
+                    fontSize: "14px",
+                    letterSpacing: "0.06em",
+                    textTransform: "uppercase",
+                    color: "#2c2c2c",
+                  }}>{lane.label}</span>
+                </div>
+                <span style={{
+                  background: lane.color,
+                  color: "#2c2c2c",
+                  fontWeight: "bold",
+                  fontSize: "12px",
+                  borderRadius: "12px",
+                  padding: "2px 10px",
+                  minWidth: "24px",
+                  textAlign: "center",
+                }}>{laneCount(lane.id)}</span>
+              </div>
+
+              {/* Cards */}
+              <div style={{ flex: 1, padding: "12px 12px 4px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {laneCards.map(card => {
+                  const tagStyle = TAG_COLORS[card.tag] || TAG_COLORS.weekly;
+                  const isDragging = dragging === card.id;
+                  return (
+                    <div
+                      key={card.id}
+                      draggable
+                      onDragStart={e => handleDragStart(e, card)}
+                      onDragEnd={handleDragEnd}
+                      style={{
+                        background: isDragging ? "#e8e0d4" : "#fff",
+                        border: "1.5px solid #ddd6c8",
+                        borderRadius: "7px",
+                        padding: "11px 12px 9px",
+                        cursor: "grab",
+                        opacity: isDragging ? 0.45 : 1,
+                        transform: isDragging ? "rotate(-1.5deg) scale(0.97)" : "none",
+                        transition: "box-shadow 0.15s, opacity 0.15s, transform 0.15s",
+                        boxShadow: isDragging ? "none" : "0 1px 4px rgba(0,0,0,0.07)",
+                        userSelect: "none",
+                      }}
+                      onMouseEnter={e => { if (!isDragging) e.currentTarget.style.boxShadow = "0 3px 12px rgba(0,0,0,0.13)"; }}
+                      onMouseLeave={e => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.07)"; }}
+                    >
+                      {editingId === card.id ? (
+                        <div style={{ display: "flex", gap: "6px", flexDirection: "column" }}>
+                          <input
+                            autoFocus
+                            value={editText}
+                            onChange={e => setEditText(e.target.value)}
+                            onKeyDown={e => { if (e.key === "Enter") saveEdit(card.id); if (e.key === "Escape") setEditingId(null); }}
+                            style={{
+                              border: "1.5px solid #b5c8b8",
+                              borderRadius: "5px",
+                              padding: "5px 8px",
+                              fontSize: "13px",
+                              fontFamily: "inherit",
+                              outline: "none",
+                              width: "100%",
+                              boxSizing: "border-box",
+                            }}
+                          />
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <button onClick={() => saveEdit(card.id)} style={saveBtnStyle}>Save</button>
+                            <button onClick={() => setEditingId(null)} style={cancelBtnStyle}>Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "6px" }}>
+                            <span style={{ fontSize: "13.5px", color: "#2c2c2c", lineHeight: 1.4, flex: 1 }}>{card.text}</span>
+                            <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+                              <button
+                                onClick={() => startEdit(card)}
+                                title="Edit"
+                                style={iconBtnStyle}
+                              >✏️</button>
+                              <button
+                                onClick={() => deleteCard(card.id)}
+                                title="Delete"
+                                style={iconBtnStyle}
+                              >🗑️</button>
+                            </div>
+                          </div>
+                          <div style={{ marginTop: "8px" }}>
+                            <span style={{
+                              background: tagStyle.bg,
+                              color: tagStyle.text,
+                              fontSize: "10.5px",
+                              fontWeight: "bold",
+                              letterSpacing: "0.05em",
+                              textTransform: "uppercase",
+                              borderRadius: "5px",
+                              padding: "2px 7px",
+                              fontFamily: "'Georgia', serif",
+                            }}>{card.tag}</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Add card */}
+              <div style={{ padding: "8px 12px 14px" }}>
+                {addingTo === lane.id ? (
+                  <div style={{
+                    background: "#fff",
+                    border: "1.5px solid #b5c8b8",
+                    borderRadius: "7px",
+                    padding: "10px 11px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}>
+                    <input
+                      ref={inputRef}
+                      autoFocus
+                      placeholder="Describe the task…"
+                      value={newText}
+                      onChange={e => setNewText(e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") addCard(lane.id); if (e.key === "Escape") setAddingTo(null); }}
+                      style={{
+                        border: "1px solid #d9cfc0",
+                        borderRadius: "5px",
+                        padding: "6px 9px",
+                        fontSize: "13px",
+                        fontFamily: "inherit",
+                        outline: "none",
+                        width: "100%",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                    <select
+                      value={newTag}
+                      onChange={e => setNewTag(e.target.value)}
+                      style={{
+                        border: "1px solid #d9cfc0",
+                        borderRadius: "5px",
+                        padding: "5px 8px",
+                        fontSize: "12px",
+                        fontFamily: "inherit",
+                        outline: "none",
+                        background: "#fffdf7",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <option value="weekly">Weekly</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="seasonal">Seasonal</option>
+                    </select>
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      <button onClick={() => addCard(lane.id)} style={saveBtnStyle}>Add</button>
+                      <button onClick={() => { setAddingTo(null); setNewText(""); }} style={cancelBtnStyle}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setAddingTo(lane.id)}
+                    style={{
+                      width: "100%",
+                      background: "transparent",
+                      border: "1.5px dashed #c8bfb0",
+                      borderRadius: "7px",
+                      color: "#9a9080",
+                      fontSize: "13px",
+                      padding: "8px",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      transition: "background 0.15s, border-color 0.15s, color 0.15s",
+                    }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.background = "#f0ebe0";
+                      e.currentTarget.style.borderColor = "#b5a898";
+                      e.currentTarget.style.color = "#5a5040";
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.background = "transparent";
+                      e.currentTarget.style.borderColor = "#c8bfb0";
+                      e.currentTarget.style.color = "#9a9080";
+                    }}
+                  >
+                    + Add task
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Legend */}
+      <div style={{
+        position: "fixed",
+        bottom: "18px",
+        right: "24px",
+        background: "#2c2c2c",
+        borderRadius: "10px",
+        padding: "10px 16px",
+        display: "flex",
+        gap: "14px",
+        alignItems: "center",
+        boxShadow: "0 2px 12px rgba(0,0,0,0.22)",
+      }}>
+        {Object.entries(TAG_COLORS).map(([tag, style]) => (
+          <span key={tag} style={{
+            background: style.bg,
+            color: style.text,
+            fontSize: "10.5px",
+            fontWeight: "bold",
+            letterSpacing: "0.05em",
+            textTransform: "uppercase",
+            borderRadius: "5px",
+            padding: "2px 8px",
+            fontFamily: "Georgia, serif",
+          }}>{tag}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const iconBtnStyle = {
+  background: "transparent",
+  border: "none",
+  cursor: "pointer",
+  padding: "1px 3px",
+  fontSize: "13px",
+  opacity: 0.55,
+  lineHeight: 1,
+  borderRadius: "4px",
+  transition: "opacity 0.12s",
+};
+
+const saveBtnStyle = {
+  background: "#2c2c2c",
+  color: "#f5f0e8",
+  border: "none",
+  borderRadius: "5px",
+  padding: "5px 13px",
+  fontSize: "12px",
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+
+const cancelBtnStyle = {
+  background: "transparent",
+  color: "#9a9080",
+  border: "1px solid #c8bfb0",
+  borderRadius: "5px",
+  padding: "5px 11px",
+  fontSize: "12px",
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
